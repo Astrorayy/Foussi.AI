@@ -10,6 +10,8 @@ from typing import Iterator
 
 from dotenv import load_dotenv
 
+from database.migrations import migrate
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -51,10 +53,11 @@ def connect(db_path: str | Path | None = None) -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: str | Path | None = None) -> None:
-    """Crée les tables si elles n'existent pas. Idempotent."""
+    """Crée les tables, applique les migrations. Idempotent et non destructif."""
     conn = open_connection(db_path)
     try:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         conn.commit()
+        migrate(conn)
     finally:
         conn.close()

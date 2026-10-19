@@ -39,18 +39,20 @@ def profile_label(profile: str) -> str:
     return PROFILE_LABELS.get(profile, profile)
 
 
-def income_categories(profile: str) -> list[str]:
-    return list(INCOME_CATEGORIES.get(profile, INCOME_CATEGORIES[STUDENT]))
+def income_categories(profile: str, extra: list[str] | tuple[str, ...] = ()) -> list[str]:
+    base = INCOME_CATEGORIES.get(profile, INCOME_CATEGORIES[STUDENT])
+    return list(dict.fromkeys([*base, *extra]))
 
 
-def expense_categories(profile: str) -> list[str]:
-    return list(EXPENSE_CATEGORIES.get(profile, EXPENSE_CATEGORIES[STUDENT]))
+def expense_categories(profile: str, extra: list[str] | tuple[str, ...] = ()) -> list[str]:
+    base = EXPENSE_CATEGORIES.get(profile, EXPENSE_CATEGORIES[STUDENT])
+    return list(dict.fromkeys([*base, *extra]))
 
 
-def category_options(profile: str) -> list[str]:
-    """Liste sans doublon : revenus puis dépenses, dans l'ordre du profil."""
+def category_options(profile: str, extra: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """Liste sans doublon : revenus puis dépenses, dans l'ordre du profil, puis catégories personnalisées."""
     seen: list[str] = []
-    for name in income_categories(profile) + expense_categories(profile):
+    for name in income_categories(profile) + expense_categories(profile) + list(extra):
         if name not in seen:
             seen.append(name)
     return seen

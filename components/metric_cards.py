@@ -1,11 +1,10 @@
-"""Cartes d'indicateurs principaux."""
+"""Cartes d'indicateurs (compatibilité) : délègue au design system."""
 
 from __future__ import annotations
 
-from html import escape
-
 import streamlit as st
 
+from components.layout import kpi_grid
 from services.formatting import format_percent
 
 NEUTRAL = "neutral"
@@ -14,12 +13,7 @@ NEGATIVE = "negative"
 
 
 def metric_card(label: str, value: str, hint: str | None = None, tone: str = NEUTRAL) -> None:
-    hint_html = f'<div class="sb-hint {tone}">{escape(hint)}</div>' if hint else ""
-    st.markdown(
-        f'<div class="sb-card"><div class="sb-label">{escape(label)}</div>'
-        f'<div class="sb-value">{escape(value)}</div>{hint_html}</div>',
-        unsafe_allow_html=True,
-    )
+    kpi_grid([{"label": label, "value": value, "hint": hint, "tone": tone, "icon": "wallet"}])
 
 
 def variation_hint(

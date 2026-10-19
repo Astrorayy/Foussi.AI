@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-CURRENCY = "MAD"
+from services.currency import active_currency
+
+CURRENCY = "MAD"  # devise de référence du stockage
 CENTS_PER_UNIT = 100
 THIN_SPACE = "\u202f"
 NBSP = "\u00a0"
@@ -46,8 +48,8 @@ def require_positive(cents: int) -> int:
     return cents
 
 
-def format_mad(cents: int, *, sign: bool = False, decimals: bool = True) -> str:
-    """Formate des centimes en MAD, par exemple « 1 234,50 MAD »."""
+def format_mad(cents: int, *, sign: bool = False, decimals: bool = True, currency: str | None = None) -> str:
+    """Formate des centimes dans la devise active, par exemple « 1 234,50 MAD »."""
     cents = int(cents)
     absolute = abs(cents)
     if decimals:
@@ -62,7 +64,12 @@ def format_mad(cents: int, *, sign: bool = False, decimals: bool = True) -> str:
         prefix = "+"
     else:
         prefix = ""
-    return f"{prefix}{number}{NBSP}{CURRENCY}"
+    label = currency or active_currency()
+    return f"{prefix}{number}{NBSP}{label}"
+
+
+# Nom explicite pour le nouveau code ; format_mad reste l'alias historique.
+format_amount = format_mad
 
 
 def to_decimal_string(cents: int) -> str:

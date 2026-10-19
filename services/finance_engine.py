@@ -19,15 +19,25 @@ from services.money import MoneyError, parse_amount, require_positive
 
 INCOME = "income"
 EXPENSE = "expense"
-TRANSACTION_TYPES = (INCOME, EXPENSE)
+TRANSFER = "transfer"
+TRANSACTION_TYPES = (INCOME, EXPENSE, TRANSFER)
+TRANSFER_CATEGORY = "Transfert"
 
 MAX_CATEGORY_LENGTH = 60
 MAX_DESCRIPTION_LENGTH = 200
+MAX_NOTES_LENGTH = 500
+MAX_COUNTERPARTY_LENGTH = 80
 MAX_GOAL_NAME_LENGTH = 80
 BUDGET_WARNING_RATE = 80.0
 GOAL_STATUS_REACHED = "reached"
 GOAL_STATUS_OVERDUE = "overdue"
 GOAL_STATUS_IN_PROGRESS = "in_progress"
+
+PAYMENT_METHODS = (
+    "Carte bancaire", "Espèces", "Virement", "Prélèvement", "Chèque", "Mobile", "Autre",
+)
+TRANSACTION_STATUSES = ("confirmed", "pending")
+RECURRENCES = ("", "Hebdomadaire", "Mensuelle", "Trimestrielle", "Annuelle")
 
 
 class ValidationError(ValueError):
@@ -79,7 +89,23 @@ def previous_period(period: Period) -> Period:
 
 
 def signed_amount(transaction: Transaction) -> int:
+    """Effet sur le solde global. Un transfert entre comptes est neutre."""
+    if transaction.type == TRANSFER:
+        return 0
     return transaction.amount_cents if transaction.type == INCOME else -transaction.amount_cents
+
+
+def signed_amount_for_account(transaction: Transaction, account_id: int) -> int:
+    """Effet d'une opération sur un compte donné, transferts inclus."""
+    if transaction.type == TRANSFER:
+        if transaction.account_id == account_id:
+            return -transaction.amount_cents
+        if transaction.transfer_account_id == account_id:
+            return transaction.amount_cents
+        return 0
+    if transaction.account_id not in (None, account_id):
+        return 0
+    return signed_amount(transaction)
 
 
 def validate_transaction_input(
@@ -94,9 +120,12 @@ def validate_transaction_input(
     """Valide une transaction enregistrée. Une transaction réelle ne peut pas être future."""
     today = today or date.today()
     if tx_type not in TRANSACTION_TYPES:
-        raise ValidationError("Choisissez un type : revenu ou dépense.")
+        raise ValidationError("Choisissez un type : revenu, dépense ou transfert.")
     amount_cents = _positive_amount(amount_value)
-    category = _category(category)
+    if tx_type == TRANSFER:
+        category = TRANSFER_CATEGORY
+    else:
+        category = _category(category)
     if not isinstance(occurred_on, date):
         raise ValidationError("Indiquez une date valide.")
     if occurred_on > today:
@@ -114,13 +143,42 @@ def validate_planned_input(
     planned_on: date,
     description: str = "",
 ) -> tuple[str, int, str, date, str]:
-    if tx_type not in TRANSACTION_TYPES:
-        raise ValidationError("Choisissez un type : revenu ou dépense.")
+    if tx_type not in (INCOME, EXPENSE):
+        raise ValidationError("Une opération planifiée est un revenu ou une dépense.")
     amount_cents = _positive_amount(amount_value)
     category = _category(category)
     if not isinstance(planned_on, date):
         raise ValidationError("Indiquez une date valide.")
     return tx_type, amount_cents, category, planned_on, _description(description)
+
+
+def clean_details(
+    notes: str | None = None,
+    counterparty: str | None = None,
+    payment_method: str | None = None,
+    status: str | None = "confirmed",
+    recurrence: str | None = "",
+) -> dict[str, str]:
+    """Normalise les champs détaillés d'une transaction."""
+    notes = (notes or "").strip()
+    counterparty = (counterparty or "").strip()
+    if len(notes) > MAX_NOTES_LENGTH:
+        raise ValidationError(f"Les notes ne peuvent pas dépasser {MAX_NOTES_LENGTH} caractères.")
+    if len(counterparty) > MAX_COUNTERPARTY_LENGTH:
+        raise ValidationError(f"Le tiers ne peut pas dépasser {MAX_COUNTERPARTY_LENGTH} caractères.")
+    status = status or "confirmed"
+    if status not in TRANSACTION_STATUSES:
+        raise ValidationError("Statut de transaction inconnu.")
+    recurrence = recurrence or ""
+    if recurrence not in RECURRENCES:
+        raise ValidationError("Fréquence de récurrence inconnue.")
+    return {
+        "notes": notes,
+        "counterparty": counterparty,
+        "payment_method": (payment_method or "").strip()[:40],
+        "status": status,
+        "recurrence": recurrence,
+    }
 
 
 def validate_budget_input(category: str | None, amount_value: object) -> tuple[str, int]:
@@ -271,14 +329,39 @@ def totals(transactions: Iterable[Transaction], period: Period) -> Totals:
             continue
         if transaction.type == INCOME:
             income += transaction.amount_cents
-        else:
+        elif transaction.type == EXPENSE:
             expense += transaction.amount_cents
     return Totals(income, expense)
 
 
-def current_balance(transactions: Iterable[Transaction], as_of: date) -> int:
-    """Solde = revenus enregistrés − dépenses enregistrées, jusqu'à la date de référence incluse."""
+def current_balance(transactions: Iterable[Transaction], as_of: date, account_id: int | None = None) -> int:
+    """Solde des opérations enregistrées jusqu'à la date de référence.
+
+    Sans compte précisé, les transferts sont neutres. Avec un compte, les mouvements
+    entrants et sortants de ce compte sont pris en compte.
+    """
+    if account_id is not None:
+        return sum(signed_amount_for_account(t, account_id) for t in transactions if t.occurred_on <= as_of)
     return sum(signed_amount(t) for t in transactions if t.occurred_on <= as_of)
+
+
+def account_balances(
+    accounts: Iterable, transactions: Iterable[Transaction], as_of: date | None = None
+) -> dict[int, int]:
+    """Solde de chaque compte : solde initial + opérations, transferts inclus."""
+    as_of = as_of or date.today()
+    result = {account.id: account.initial_balance_cents for account in accounts}
+    for transaction in transactions:
+        if transaction.occurred_on > as_of:
+            continue
+        if transaction.type == TRANSFER:
+            if transaction.account_id in result:
+                result[transaction.account_id] -= transaction.amount_cents
+            if transaction.transfer_account_id in result:
+                result[transaction.transfer_account_id] += transaction.amount_cents
+        elif transaction.account_id in result:
+            result[transaction.account_id] += signed_amount(transaction)
+    return result
 
 
 def totals_by_category(
@@ -306,7 +389,7 @@ def monthly_totals(transactions: Iterable[Transaction], period: Period) -> list[
         if not period.contains(transaction.occurred_on):
             continue
         key = transaction.occurred_on.replace(day=1)
-        if key in buckets:
+        if key in buckets and transaction.type in (INCOME, EXPENSE):
             buckets[key][0 if transaction.type == INCOME else 1] += transaction.amount_cents
     return [MonthTotals(month, *buckets[month]) for month in months]
 
@@ -367,7 +450,10 @@ def average_monthly_spending(
 
 
 def budget_statuses(
-    budgets: Iterable[Budget], transactions: Iterable[Transaction], period: Period
+    budgets: Iterable[Budget],
+    transactions: Iterable[Transaction],
+    period: Period,
+    warning_pct: float = BUDGET_WARNING_RATE,
 ) -> list[BudgetStatus]:
     spent: dict[str, int] = defaultdict(int)
     for transaction in transactions:
@@ -379,7 +465,7 @@ def budget_statuses(
         rate = spent_cents / budget.planned_cents * 100 if budget.planned_cents > 0 else 0.0
         if spent_cents > budget.planned_cents:
             level = "over"
-        elif rate >= BUDGET_WARNING_RATE:
+        elif rate >= warning_pct:
             level = "warning"
         else:
             level = "ok"

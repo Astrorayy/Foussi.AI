@@ -39,7 +39,7 @@ entièrement ; l'assistant passe en **mode démonstration** (réponses calculée
 | Variable | Rôle | Défaut |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Clé API (facultative) | vide |
-| `ANTHROPIC_MODEL` | Modèle utilisé | `claude-sonnet-4-5` |
+| `ANTHROPIC_MODEL` | Modèle utilisé | `claude-haiku-5-5` |
 | `AI_TIMEOUT_SECONDS` | Délai maximal d'attente de l'API | `30` |
 | `SMARTBUDGET_DB_PATH` | Emplacement de la base SQLite | `data/smartbudget.db` |
 

@@ -24,6 +24,32 @@ class Transaction:
     category: str
     occurred_on: date
     description: str = ""
+    account_id: int | None = None
+    transfer_account_id: int | None = None
+    payment_method: str = ""
+    status: str = "confirmed"
+    notes: str = ""
+    counterparty: str = ""
+    is_recurring: bool = False
+    recurrence: str = ""
+
+
+@dataclass(frozen=True)
+class Account:
+    id: int
+    user_id: int
+    name: str
+    kind: str
+    initial_balance_cents: int
+    archived: bool = False
+
+
+@dataclass(frozen=True)
+class UserCategory:
+    id: int
+    user_id: int
+    name: str
+    kind: str
 
 
 @dataclass(frozen=True)

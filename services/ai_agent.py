@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 5
 HISTORY_LIMIT = 10
 MAX_QUESTION_LENGTH = 500
-MAX_TOKENS = 1024
+MAX_TOKENS = 4096  # marge pour la réflexion adaptative des modèles Claude récents
 FORECAST_HORIZONS = (30, 60, 90)
 DEMO_NOTICE = (
     "_Mode démonstration : aucune clé API n'est configurée. Cette réponse est calculée localement "
@@ -354,7 +354,12 @@ def execute_tool(name: str, args: Any, snap: Snapshot, tools: dict[str, ToolSpec
         return {"erreur": "Le calcul n'a pas pu être effectué. Vérifiez vos données."}
 
 
-def _system_prompt(snap: Snapshot) -> str:
+def _system_prompt(snap: Snapshot, style: str = "balanced") -> str:
+    lengths = {
+        "concise": "- Réponds en français, simplement, sans jargon, en 80 mots au maximum.",
+        "balanced": "- Réponds en français, simplement, sans jargon, en 150 mots au maximum sauf demande de détail.",
+        "detailed": "- Réponds en français, simplement, sans jargon, en 250 mots au maximum, en structurant l'analyse.",
+    }
     return (
         "Tu es l'assistant financier de SmartBudget AI, une application de gestion budgétaire.\n"
         f"Profil de l'utilisateur : {profile_label(snap.profile)}. Date du jour : {format_date(snap.today)}.\n\n"
@@ -368,8 +373,8 @@ def _system_prompt(snap: Snapshot) -> str:
         "- Tu ne peux ni effectuer de virement ni de paiement, ni modifier les données. "
         "Si on te le demande, explique que l'utilisateur peut enregistrer l'opération lui-même "
         "dans l'application, après confirmation.\n"
-        "- Réponds en français, simplement, sans jargon, en 150 mots au maximum sauf demande de détail.\n"
-        "- Montants en dirhams (MAD)."
+        f"{lengths.get(style, lengths['balanced'])}\n"
+        "- Montants dans la devise affichée par l'application."
     )
 
 
@@ -430,6 +435,7 @@ def _live_reply(
     snap: Snapshot,
     tools: dict[str, ToolSpec],
     client: AnthropicClient,
+    style: str = "balanced",
 ) -> AgentReply:
     messages: list[dict[str, Any]] = [
         {"role": item["role"], "content": item["content"]}
@@ -444,7 +450,7 @@ def _live_reply(
     used: list[str] = []
     for _ in range(MAX_TOOL_ROUNDS):
         response = client.create_message(
-            system=_system_prompt(snap), messages=messages, tools=tool_defs, max_tokens=MAX_TOKENS
+            system=_system_prompt(snap, style), messages=messages, tools=tool_defs, max_tokens=MAX_TOKENS
         )
         content = response.get("content") or []
         if response.get("stop_reason") != "tool_use":
@@ -482,6 +488,7 @@ def answer_question(
     timeout: float = 30.0,
     client: Any = None,
     today: date | None = None,
+    style: str = "balanced",
 ) -> AgentReply:
     question = (question or "").strip()
     if not question:
@@ -496,6 +503,6 @@ def answer_question(
     if client is None:
         client = AnthropicClient(api_key or "", model or DEFAULT_MODEL, timeout)
     try:
-        return _live_reply(question, history, snap, tools, client)
+        return _live_reply(question, history, snap, tools, client, style)
     except LLMError as exc:
         raise AgentError(str(exc)) from None

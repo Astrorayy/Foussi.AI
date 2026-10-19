@@ -39,6 +39,7 @@ def build_alerts(
     budgets: Sequence[BudgetStatus],
     goals: Sequence[GoalProgress],
     expense_variation: float | None,
+    expense_threshold_pct: float = EXPENSE_ALERT_THRESHOLD_PCT,
 ) -> list[Alert]:
     alerts: list[Alert] = []
     if forecast.first_negative_date is not None:
@@ -73,7 +74,7 @@ def build_alerts(
                 f"L'échéance du {format_date(goal.deadline)} est passée. "
                 f"Reste à épargner : {format_mad(goal.remaining_cents)}.",
             ))
-    if expense_variation is not None and expense_variation >= EXPENSE_ALERT_THRESHOLD_PCT:
+    if expense_variation is not None and expense_variation >= expense_threshold_pct:
         alerts.append(Alert(
             "warning",
             "Dépenses en hausse",

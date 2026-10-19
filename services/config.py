@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from database.connection import load_dotenv_file
 
-DEFAULT_MODEL = "claude-sonnet-4-5"
+DEFAULT_MODEL = "claude-haiku-5-5"
 DEFAULT_TIMEOUT = 30.0
 
 
